@@ -1,0 +1,81 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Generate debug.keystore if missing
+        run: |
+          if [ ! -f "debug.keystore" ]; then
+            python3 - << 'PY'
+          import glob, re, subprocess
+          text = ""
+          for p in glob.glob("app/build.gradle*"):
+              with open(p, encoding="utf-8", errors="ignore") as f:
+                  text += f.read() + "\n"
+          if "debugConfig" in text:
+              idx = text.index("debugConfig")
+              text = text[idx:idx+400]
+          def find_val(key, default):
+              m = re.search(rf'{key}\s*=?\s*["\']([^"\']+)["\']', text)
+              return m.group(1) if m else default
+          sp = find_val("storePassword", "android")
+          ka = find_val("keyAlias", "androiddebugkey")
+          kp = find_val("keyPassword", sp)
+          subprocess.run([
+              "keytool", "-genkeypair", "-v",
+              "-keystore", "debug.keystore",
+              "-storepass", sp,
+              "-alias", ka,
+              "-keypass", kp,
+              "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+              "-dname", "CN=Android Debug,O=Android,C=US"
+          ], check=True)
+          print(f"Generated debug.keystore (alias={ka})")
+          PY
+          fi
+
+      - name: Detect Gradle version
+        id: gradle_ver
+        run: |
+          if [ -f "gradle/wrapper/gradle-wrapper.properties" ]; then
+            VER=$(grep -oE 'gradle-[0-9]+\.[0-9]+(\.[0-9]+)?' gradle/wrapper/gradle-wrapper.properties | head -n1 | sed 's/gradle-//')
+          fi
+          echo "version=${VER:-current}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.gradle_ver.outputs.version }}
+          validate-wrappers: false
+
+      - name: Build Debug APK
+        run: |
+          rm -f local.properties
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleDebug --no-daemon
+          else
+            gradle assembleDebug --no-daemon
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: stagecue-v3-apk
+          path: "**/build/outputs/apk/debug/*.apk"

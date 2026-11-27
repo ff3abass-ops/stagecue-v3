@@ -1,0 +1,6 @@
+{
+  "name": "StageCue",
+  "description": "Live stage soundboard and interactive scene music advisor with real-time synthesizer, custom audio cues, and RTL support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
